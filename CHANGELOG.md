@@ -1,3 +1,8 @@
+## 0.3.1
+
+- **Updated for patch 12.1.7.** No behaviour changes — this marks the addon as current
+  so the client stops reporting it out of date.
+
 ## 0.3.0
 
 - **First version.** Every Mythic+ dungeon and raid teleport in one window, listed by
