@@ -78,7 +78,8 @@ local function StateText(p)
     if not p then return "|cff808080no portal|r" end
     if not p.known then return "|cff808080not earned|r" end
     local left = Data.CooldownLeft(p.spellID)
-    local text = left and Data.FormatTime(left)
+    if not left then return "|cff808080?|r" end   -- the game is not saying
+    local text = Data.FormatTime(left)
     if text then return "|cfff2b34d" .. text .. "|r" end
     return "|cff73d973Ready|r"
 end
@@ -298,8 +299,13 @@ function Attach:Sync()
         Attach:Refresh()
     elseif panel and panel:IsShown() then
         panel:Hide()
+        -- Let go of the Group Finder as well: a frame with secure buttons anchored to it
+        -- would make Blizzard's own window protected in combat.
+        panel:ClearAllPoints()
     end
 end
+
+function Attach:Undismiss() dismissed = false end
 
 function Attach:OnCombatStart()
     -- PLAYER_REGEN_DISABLED fires just before the lockdown; the last moment this is

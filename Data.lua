@@ -94,7 +94,9 @@ end
 -- trusted on their own, or "Halls" would match half the game.
 local MIN_FRAGMENT = 6
 
-function Data.SameDungeon(a, b)
+-- `loose` also accepts the last of those. It is the weakest: everything called
+-- "Operation: ..." agrees that far.
+function Data.SameDungeon(a, b, loose)
     local x, y = Data.Norm(a), Data.Norm(b)
     if x == "" or y == "" then return false end
     if x == y then return true end
@@ -106,6 +108,7 @@ function Data.SameDungeon(a, b)
         if py:find(px, 1, true) or px:find(py, 1, true) then return true end
     end
 
+    if not loose then return false end
     local hx = Data.Norm((a:match("^(.-)[:,]")) or a)
     local hy = Data.Norm((b:match("^(.-)[:,]")) or b)
     if #hx >= MIN_FRAGMENT and hx == hy then return true end
@@ -344,7 +347,7 @@ end
 -- where a group is
 --   { flyoutID, flyoutName, label, kind, expansion, level, portals = { portal ... } }
 -- and a portal is
---   { spellID, portalName, dungeon|nil, known, icon, group, inSeason }
+--   { spellID, portalName, dungeon|nil, known, icon, group }
 --
 -- `dungeon` is nil when the description has not loaded yet or did not match. Callers
 -- show `portalName` in its place.
@@ -469,7 +472,16 @@ function Data.Build()
                 break
             end
         end
-        if match then match.inSeason = true end
+        -- Only then the loose way, and only when one dungeon alone answers to it: no
+        -- portal is a better answer than somebody else's.
+        if not match then
+            for _, p in ipairs(candidates) do
+                if p.dungeon and Data.SameDungeon(d.name, p.dungeon, true) then
+                    if match and match.dungeon ~= p.dungeon then match = nil break end
+                    match = match or p
+                end
+            end
+        end
         season[#season + 1] = {
             name = d.name, challengeMapID = d.challengeMapID, texture = d.texture, portal = match,
         }

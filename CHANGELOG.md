@@ -1,3 +1,14 @@
+## 0.3.2
+
+- **The right portal for "Operation" dungeons.** Operation: Floodgate could be matched
+  with Mechagon's portal because both names start the same way.
+- A portal the game won't give a cooldown for shows "?" instead of "Ready".
+- Searching for a portal you haven't earned says it's hidden, rather than that nothing
+  matches.
+- Raid portals say how raid portals are earned, not how Mythic+ ones are.
+- Switching the panel beside the Mythic+ page back on works right after closing it.
+- Lighter: the lists aren't rebuilt every time you press an ability.
+
 ## 0.3.1
 
 - **Updated for patch 12.1.7.** No behaviour changes — this marks the addon as current

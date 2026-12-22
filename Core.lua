@@ -120,7 +120,6 @@ local function CopyTable(v)
     end
     return t
 end
-NPT.CopyTable = CopyTable
 
 local function InitDB()
     -- Reached through NPT.db from here on, never through a file-scope local:
@@ -239,6 +238,8 @@ end
 -- cannot leave the setting and the screen disagreeing.
 function NPT.SetAttach(on)
     NPT.db.attachToMythicPage = on and true or false
+    -- Switching it on means now, even if it was closed with its x a moment ago.
+    if on then NPT.Attach:Undismiss() end
     NPT.Attach:Sync()
     if NPT.Window.RefreshFooter then NPT.Window:RefreshFooter() end
 end
@@ -254,7 +255,8 @@ events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("PLAYER_REGEN_DISABLED")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:RegisterEvent("SPELLS_CHANGED")
-events:RegisterEvent("SPELL_UPDATE_COOLDOWN")
+-- Not SPELL_UPDATE_COOLDOWN: it fires with nearly every button you press, and both lists
+-- already redraw their cooldown text once a second while they are open.
 events:RegisterEvent("SPELL_DATA_LOAD_RESULT")
 events:RegisterEvent("CHALLENGE_MODE_MAPS_UPDATE")
 

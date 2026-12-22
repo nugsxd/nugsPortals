@@ -298,7 +298,8 @@ local function StateText(row)
         return "|cff808080not earned|r"
     end
     local left = Data.CooldownLeft(p.spellID)
-    local text = left and Data.FormatTime(left)
+    if not left then return "|cff808080?|r" end   -- the game is not saying
+    local text = Data.FormatTime(left)
     if text then return "|cfff2b34d" .. text .. "|r" end
     return "|cff73d973Ready|r"
 end
@@ -327,8 +328,11 @@ local function RowEnter(self)
         GameTooltip:AddLine("Click to teleport.", 0.45, 0.85, 0.45)
         GameTooltip:AddLine(p.group.flyoutName, 0.6, 0.6, 0.6)
     else
-        GameTooltip:AddLine("Not earned yet. Portals are unlocked through Mythic+ while "
-            .. "their dungeon is in the season.", 0.6, 0.6, 0.6, true)
+        GameTooltip:AddLine(p.group.kind == "raids"
+            and "Not earned yet. Raid portals are unlocked in the raid itself, on its harder "
+                .. "difficulties."
+            or "Not earned yet. Portals are unlocked through Mythic+ while "
+                .. "their dungeon is in the season.", 0.6, 0.6, 0.6, true)
         GameTooltip:AddLine(p.group.flyoutName, 0.6, 0.6, 0.6)
     end
     GameTooltip:Show()
@@ -670,7 +674,7 @@ function Window:Refresh()
     end
 
     ------------------------------------------------- Dungeons and Raids
-    local anyGroupShown = false
+    local anyGroupShown, hiddenMatches = false, 0
 
     local function Kind(key, groups, warm)
         -- Which groups have anything to show, worked out first, so a section with
@@ -681,7 +685,9 @@ function Window:Refresh()
             local rows, gEarned = {}, 0
             for _, p in ipairs(g.portals) do
                 if p.known then gEarned = gEarned + 1 end
-                if Wanted(p) and Matches(p) then rows[#rows + 1] = p end
+                if Matches(p) then
+                    if Wanted(p) then rows[#rows + 1] = p else hiddenMatches = hiddenMatches + 1 end
+                end
             end
             earned, total = earned + gEarned, total + #g.portals
             if #rows > 0 then
@@ -717,7 +723,9 @@ function Window:Refresh()
         Note("The game listed no Hero's Path portals. |cff6fc2ff/np dump|r records what "
              .. "it does say, so this can be fixed.", 0)
     elseif not anyGroupShown and #seasonRows == 0 then
-        Note(Searching() and ("Nothing matches \"" .. filterText .. "\".")
+        Note(Searching() and hiddenMatches > 0
+             and "Only portals you have not earned match - use Show unearned to see them."
+             or Searching() and ("Nothing matches \"" .. filterText .. "\".")
              or "Every portal is hidden - use Show unearned to list the ones you do not have.", 0)
     end
 
