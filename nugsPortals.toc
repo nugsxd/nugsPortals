@@ -3,7 +3,7 @@
 ## Category: nugsAddons
 ## Notes: Every dungeon and raid teleport in one list, named for the place it takes you to rather than the portal's lore name.|nThis season first, then dungeons and raids by expansion. Click one to teleport.|nCreated by nugs.
 ## Author: nugs
-## Version: 0.3.2
+## Version: 0.4.0
 ## IconTexture: Interface\AddOns\nugsPortals\icon
 
 # NOTE: if the addon list shows a blank icon, this BLP is not loading on your
@@ -24,6 +24,7 @@
 # game flags this addon as "out of date". Find it with:  /run print((select(4,GetBuildInfo())))
 
 nugsMove.lua
+nugsUI.lua
 Core.lua
 Data.lua
 Window.lua

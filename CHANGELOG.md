@@ -1,3 +1,10 @@
+## 0.4.0
+
+- **A new look.** The window has been redrawn from scratch, with a bar at the top for how
+  many portals you've earned. The panel beside the Mythic+ page matches it, and is a little
+  wider so long dungeon names fit.
+- "Hide unearned" is now a "Show unearned" switch. Your setting carries over.
+
 ## 0.3.2
 
 - **The right portal for "Operation" dungeons.** Operation: Floodgate could be matched

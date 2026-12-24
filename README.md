@@ -30,7 +30,7 @@ rescales or otherwise changes Blizzard's window, which is protected and would be
 tainted by that.
 
 Click a portal you have earned to teleport. The ones you have not are listed greyed out
-so you can see what exists; **Hide unearned** takes them away. The search box matches
+so you can see what exists; switch off **Show unearned** to take them away. The search box matches
 dungeon names, portal names and expansions.
 
 ## Where the names come from

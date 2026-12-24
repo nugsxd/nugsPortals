@@ -43,11 +43,12 @@ local Attach = {}
 NPT.Attach = Attach
 
 local Data = NPT.Data
+local Kit = NPT.Kit
 
-local PANEL_W  = 236
-local ROW_H    = 30
-local HEADER_H = 30
-local FOOTER_H = 30
+local PANEL_W  = 272
+local ROW_H    = 32
+local HEADER_H = 46
+local FOOTER_H = 46
 local GAP      = 6     -- between the Group Finder's edge and this panel
 
 local panel
@@ -75,8 +76,8 @@ end
 --------------------------------------------------------------------------------
 
 local function StateText(p)
-    if not p then return "|cff808080no portal|r" end
-    if not p.known then return "|cff808080not earned|r" end
+    if not p then return "|cff808080No portal|r" end
+    if not p.known then return "|cff808080Not earned|r" end
     local left = Data.CooldownLeft(p.spellID)
     if not left then return "|cff808080?|r" end   -- the game is not saying
     local text = Data.FormatTime(left)
@@ -103,36 +104,32 @@ local function RowEnter(self)
 end
 
 local function NewRow()
-    local UI = NPT.UI
     -- A secure action button, as in the main window. Its OnClick belongs to the
     -- template and is never replaced; Enter and Leave are ours.
     local b = CreateFrame("Button", nil, panel, "SecureActionButtonTemplate")
     b:SetHeight(ROW_H)
     b:RegisterForClicks("AnyUp", "AnyDown")
 
-    b.bgTex = b:CreateTexture(nil, "BACKGROUND")
-    b.bgTex:SetAllPoints()
-
-    local hi = b:CreateTexture(nil, "HIGHLIGHT")
-    hi:SetAllPoints()
-    hi:SetColorTexture(1, 1, 1, 0.07)
+    -- Behind the text, as in the main window.
+    local hover = Kit.Round(b, 7, Kit.C.control)
+    hover:SetShown(false)
 
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetSize(22, 22)
-    b.icon:SetPoint("LEFT", 6, 0)
+    b.icon:SetPoint("LEFT", 8, 0)
     b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 
-    b.state = UI.Label(b, "", "GameFontHighlightSmall")
+    b.state = Kit.Text(b, "", 11)
     b.state:SetPoint("RIGHT", -8, 0)
     b.state:SetJustifyH("RIGHT")
 
-    b.name = UI.Label(b, "", "GameFontHighlightSmall")
-    b.name:SetPoint("LEFT", b.icon, "RIGHT", 7, 0)
-    b.name:SetPoint("RIGHT", b, "RIGHT", -74, 0)
+    b.name = Kit.Text(b, "", 12)
+    b.name:SetPoint("LEFT", b.icon, "RIGHT", 8, 0)
+    b.name:SetPoint("RIGHT", b, "RIGHT", -76, 0)
     b.name:SetWordWrap(false)
 
-    b:SetScript("OnEnter", RowEnter)
-    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b:SetScript("OnEnter", function(self) hover:SetShown(true); RowEnter(self) end)
+    b:SetScript("OnLeave", function() hover:SetShown(false); GameTooltip:Hide() end)
     return b
 end
 
@@ -141,48 +138,36 @@ end
 --------------------------------------------------------------------------------
 
 local function BuildPanel()
-    local UI = NPT.UI
-    local C = UI.C
-
     local f = CreateFrame("Frame", "nugsPortalsMythicPanel", UIParent)
     f:SetWidth(PANEL_W)
     f:SetClampedToScreen(true)
     f:EnableMouse(true)
-    UI.Backdrop(f, C.bg, 1)
+    -- No shadow: it would fall on the Group Finder, a few pixels away.
+    Kit.Panel(f, 10, Kit.C.window, Kit.C.rim)
 
-    local header = CreateFrame("Frame", nil, f)
-    UI.Backdrop(header, C.header, 1)
-    header:SetPoint("TOPLEFT", 1, -1)
-    header:SetPoint("TOPRIGHT", -1, -1)
-    header:SetHeight(HEADER_H - 2)
-
-    local accent = header:CreateTexture(nil, "OVERLAY")
-    accent:SetPoint("BOTTOMLEFT", 0, 0)
-    accent:SetPoint("BOTTOMRIGHT", 0, 0)
-    accent:SetHeight(2)
-    accent:SetColorTexture(unpack(C.gold))
-
-    local icon = header:CreateTexture(nil, "OVERLAY")
-    icon:SetSize(16, 16)
-    icon:SetPoint("LEFT", 8, 0)
+    local icon = f:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(20, 20)
+    icon:SetPoint("TOPLEFT", 13, -13)
     icon:SetTexture("Interface\\AddOns\\nugsPortals\\icon")
 
-    f.title = UI.Label(header, "This season's portals", "GameFontNormal", C.gold)
-    f.title:SetPoint("LEFT", icon, "RIGHT", 6, 0)
+    local title = Kit.Text(f, "This season's portals", 13)
+    title:SetPoint("LEFT", icon, "RIGHT", 9, 0)
 
-    local close = UI.Button(header, "x", 20, 16, function()
+    local close = Kit.Button(f, "", 26, 26, function()
         dismissed = true
         Attach:Sync()
-    end)
-    close:SetPoint("RIGHT", -5, 0)
+    end, "ghost")
+    close.kitLabel = "Close"
+    close:SetIcon("close", 12)
+    close:SetPoint("TOPRIGHT", -9, -10)
 
-    f.count = UI.Label(f, "", "GameFontDisableSmall", C.faint)
-    f.count:SetPoint("BOTTOMLEFT", 9, 10)
+    f.count = Kit.Text(f, "", 11, Kit.C.sub)
+    f.count:SetPoint("BOTTOMLEFT", 14, 17)
 
-    local all = UI.Button(f, "All portals", 84, 20, function()
+    local all = Kit.Button(f, "All portals", 88, 26, function()
         NPT.Window:Toggle()
     end)
-    all:SetPoint("BOTTOMRIGHT", -6, 6)
+    all:SetPoint("BOTTOMRIGHT", -10, 10)
 
     -- Cooldowns tick while it is open. Text only - nothing secure - so this is safe
     -- whenever it runs.
@@ -220,7 +205,6 @@ end
 
 function Attach:Refresh()
     if not panel or not panel:IsShown() or InCombatLockdown() then return end
-    local C = NPT.UI.C
 
     local cat = Data.Build()
     local y = HEADER_H
@@ -230,9 +214,8 @@ function Attach:Refresh()
         local b = rowPool[i]
         if not b then b = NewRow(); rowPool[i] = b end
         b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", panel, "TOPLEFT", 1, -y)
-        b:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -1, -y)
-        b.bgTex:SetColorTexture(unpack(i % 2 == 0 and C.rowB or C.rowA))
+        b:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -y)
+        b:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -6, -y)
 
         local p = s.portal
         b.portal, b.dungeonName = p, s.name
@@ -251,7 +234,7 @@ function Attach:Refresh()
         b.icon:SetDesaturated(not usable)
         b.icon:SetAlpha(usable and 1 or 0.55)
         b.name:SetText(s.name)
-        b.name:SetTextColor(unpack(usable and C.text or C.faint))
+        b.name:SetTextColor(unpack(usable and Kit.C.text or Kit.C.sub))
         b.state:SetText(StateText(p))
         b:Show()
         y = y + ROW_H
@@ -265,9 +248,8 @@ function Attach:Refresh()
         -- The page itself asks the server for the season; a refresh follows when it
         -- answers (CHALLENGE_MODE_MAPS_UPDATE), so this lasts a moment at most.
         panel.count:SetText("Loading this season...")
-        y = y + 24
     else
-        panel.count:SetText(("|cff73d973%d|r of %d earned"):format(earned, #cat.season))
+        panel.count:SetText(("|cffe6ebf2%d|r of %d earned"):format(earned, #cat.season))
     end
 
     panel:SetHeight(y + FOOTER_H)

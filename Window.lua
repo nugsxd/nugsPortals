@@ -32,23 +32,14 @@ local Window = {}
 NPT.Window = Window
 
 local Data = NPT.Data
+local Kit = NPT.Kit
 
+-- The family's own colours, for what is drawn here by hand.
 local C = {
-    bg     = { 0.07, 0.07, 0.07, 0.96 },
-    header = { 0.10, 0.10, 0.10, 1.00 },
-    panel  = { 0.10, 0.10, 0.10, 0.90 },
-    input  = { 0.14, 0.14, 0.14, 1.00 },
-    btn    = { 0.16, 0.16, 0.16, 1.00 },
-    btnHi  = { 0.24, 0.24, 0.24, 1.00 },
     accent = { 0.35, 0.72, 1.00, 1.00 },
-    rowA   = { 1, 1, 1, 0.025 },
-    rowB   = { 1, 1, 1, 0.055 },
     text   = { 0.82, 0.82, 0.82 },
     faint  = { 0.50, 0.50, 0.50 },
     gold   = { 1.00, 0.84, 0.42 },
-    good   = { 0.45, 0.85, 0.45 },
-    warn   = { 0.95, 0.70, 0.30 },
-    bad    = { 0.90, 0.40, 0.40 },
     raid   = { 1.00, 0.60, 0.25, 1.00 },
 }
 
@@ -56,7 +47,8 @@ local C = {
 -- edge of your eye. Raids get the warm one because they are the odd ones out: a
 -- different kind of content from everything else in the list.
 local SECTIONS = {
-    season   = { title = "This season", color = C.gold   },
+    season   = { title = "This season", color = C.gold,
+                 tip = "The dungeons in the current Mythic+ season." },
     dungeons = { title = "Dungeons",    color = C.accent },
     raids    = { title = "Raids",       color = C.raid   },
 }
@@ -64,220 +56,25 @@ local SECTIONS = {
 local ADDON_ICON = "Interface\\AddOns\\nugsPortals\\icon"
 local QUESTION   = "Interface\\Icons\\INV_Misc_QuestionMark"
 
--- The shared white triangle, rotated by texture coordinates: the eight-argument
--- SetTexCoord rotates the quad. Pointing right means folded, down means open - the
--- same arrow the rest of the suite uses for the same idea.
-local ARROW_TEX   = "Interface\\AddOns\\nugsPortals\\arrow"
-local ARROW_RIGHT = { 0, 1, 1, 1, 0, 0, 1, 0 }
-local ARROW_DOWN  = { 1, 1, 1, 0, 0, 1, 0, 0 }
-
-local WIDTH, HEIGHT = 480, 640
-local LIST_W    = WIDTH - 24 - 12   -- the scroll content; set explicitly, see ScrollArea
-local ROW_H     = 36
-local SECTION_H = 30
-local GROUP_H   = 26
-local SECTION_GAP = 12              -- above every section bar but the first
-local INDENT_GROUP = 8              -- an expansion header, under its section
-local INDENT_ROW   = 16             -- a portal, under its expansion
+local WIDTH, HEIGHT = 480, 660
+local EDGE      = 18
+local HEAD_H    = 62                -- the title row, which also drags the window
+local FOOT_H    = 74
+local LIST_W    = WIDTH - EDGE * 2  -- the scroll bar sits in the window's own margin
+local ROW_H     = 40
+local SECTION_H = 38
+local GROUP_H   = 28
+local SECTION_GAP = 12              -- between two sections
+local INSET     = 9                 -- a row, inside its section's card
 -- Notes wrap to two lines, and a wrapped FontString cannot report its height until
 -- the layout pass that would ask has already run - so they get a fixed height with
 -- room for two lines, rather than one measured too early and overlapping the row
 -- beneath.
-local NOTE_H  = 40
+local NOTE_H    = 44
+local BAR_W     = 118               -- how much of the list is earned
 
 local window, scroll
 local filterText = ""
-
---------------------------------------------------------------------------------
--- Widgets
---------------------------------------------------------------------------------
-
-local function Backdrop(frame, color, borderAlpha)
-    local bg = frame:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(unpack(color))
-    frame.bgTex = bg
-    if borderAlpha then
-        for _, p in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" } }) do
-            local t = frame:CreateTexture(nil, "BORDER")
-            t:SetPoint(p[1]); t:SetPoint(p[2]); t:SetHeight(1)
-            t:SetColorTexture(0, 0, 0, borderAlpha)
-        end
-        for _, p in ipairs({ { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
-            local t = frame:CreateTexture(nil, "BORDER")
-            t:SetPoint(p[1]); t:SetPoint(p[2]); t:SetWidth(1)
-            t:SetColorTexture(0, 0, 0, borderAlpha)
-        end
-    end
-    return bg
-end
-
-local function Label(parent, text, template, color)
-    local fs = parent:CreateFontString(nil, "OVERLAY", template or "GameFontNormalSmall")
-    fs:SetText(text)
-    fs:SetJustifyH("LEFT")
-    fs:SetTextColor(unpack(color or C.text))
-    return fs
-end
-
-local function Button(parent, text, w, h, onClick)
-    local b = CreateFrame("Button", nil, parent)
-    b:SetSize(w, h)
-    Backdrop(b, C.btn, 1)
-    b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    b.text:SetPoint("CENTER")
-    b.text:SetText(text)
-    b.text:SetTextColor(unpack(C.text))
-    b:SetScript("OnEnter", function(self) self.bgTex:SetColorTexture(unpack(C.btnHi)) end)
-    b:SetScript("OnLeave", function(self) self.bgTex:SetColorTexture(unpack(C.btn)) end)
-    b:SetScript("OnClick", onClick)
-    b.SetLabel = function(self, t) self.text:SetText(t) end
-    return b
-end
-
--- Shared with Attach.lua's panel beside the Mythic+ page, so the two windows are one
--- skin rather than a copy that drifts.
-NPT.UI = { C = C, Backdrop = Backdrop, Label = Label, Button = Button }
-
--- The placeholder is a FontString of our own rather than anything the EditBox
--- provides, so it is shown whenever the box is empty however it got that way.
-local function SearchBox(parent, placeholder, onChanged)
-    local eb = CreateFrame("EditBox", nil, parent)
-    eb:SetHeight(22)
-    eb:SetAutoFocus(false)
-    eb:SetFontObject("GameFontHighlightSmall")
-    eb:SetTextInsets(8, 8, 0, 0)
-    Backdrop(eb, C.input, 1)
-
-    local ph = Label(eb, placeholder, "GameFontDisableSmall", C.faint)
-    ph:SetPoint("LEFT", 9, 0)
-
-    -- Escape and Enter both just let go of the box. Escape a second time closes the
-    -- window, through UISpecialFrames, which is the order people expect.
-    eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    eb:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-
-    eb:SetScript("OnTextChanged", function(self, user)
-        ph:SetShown(self:GetText() == "")
-        if user then onChanged(self:GetText()) end
-    end)
-    eb:SetScript("OnShow", function(self) ph:SetShown(self:GetText() == "") end)
-    return eb
-end
-
--- Wheel-scrolled area: a child frame we shift plus a draggable position indicator.
--- The same one as the sibling windows, so it carries their fixes.
-local function ScrollArea(parent)
-    local sf = CreateFrame("ScrollFrame", nil, parent)
-    local content = CreateFrame("Frame", nil, sf)
-    content:SetSize(1, 1)
-    sf:SetScrollChild(content)
-    sf.content = content
-
-    local BAR_W = 9
-    local bar = CreateFrame("Frame", nil, sf)
-    bar:SetPoint("TOPRIGHT", 0, 0)
-    bar:SetPoint("BOTTOMRIGHT", 0, 0)
-    bar:SetWidth(BAR_W)
-    bar:EnableMouse(true)
-
-    local track = bar:CreateTexture(nil, "ARTWORK")
-    track:SetPoint("TOPRIGHT", 0, 0)
-    track:SetPoint("BOTTOMRIGHT", 0, 0)
-    track:SetWidth(3)
-    track:SetColorTexture(1, 1, 1, 0.05)
-
-    local thumb = CreateFrame("Frame", nil, bar)
-    thumb:SetWidth(BAR_W)
-    thumb:EnableMouse(true)
-    local thumbTex = thumb:CreateTexture(nil, "OVERLAY")
-    thumbTex:SetPoint("TOPRIGHT", 0, 0)
-    thumbTex:SetPoint("BOTTOMRIGHT", 0, 0)
-    thumbTex:SetWidth(3)
-    thumbTex:SetColorTexture(unpack(C.accent))
-
-    local function MaxScroll()
-        return math.max(0, (content:GetHeight() or 1) - (sf:GetHeight() or 1))
-    end
-    local function ScrollTo(value)
-        sf:SetVerticalScroll(math.max(0, math.min(MaxScroll(), value)))
-        sf:UpdateBar()
-    end
-
-    function sf:UpdateBar()
-        local viewH    = self:GetHeight() or 1
-        local totalH   = content:GetHeight() or 1
-        local maxScrol = math.max(0, totalH - viewH)
-        if self:GetVerticalScroll() > maxScrol then self:SetVerticalScroll(maxScrol) end
-        if maxScrol <= 0 then
-            bar:Hide()
-            return
-        end
-        bar:Show()
-        local frac   = math.min(1, viewH / totalH)
-        local thumbH = math.max(20, viewH * frac)
-        local travel = viewH - thumbH
-        local pos    = (self:GetVerticalScroll() / maxScrol) * travel
-        thumb:SetHeight(thumbH)
-        thumb:ClearAllPoints()
-        thumb:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, -pos)
-        self.thumbTravel = travel
-    end
-
-    local function CursorY()
-        local _, y = GetCursorPosition()
-        return y / (thumb:GetEffectiveScale() or 1)
-    end
-    local function OnDrag(self)
-        local travel = sf.thumbTravel or 0
-        if travel <= 0 then return end
-        local delta = (self.grabY - CursorY()) * (MaxScroll() / travel)
-        ScrollTo(self.grabScroll + delta)
-    end
-    thumb:SetScript("OnMouseDown", function(self)
-        self.grabY      = CursorY()
-        self.grabScroll = sf:GetVerticalScroll()
-        thumbTex:SetColorTexture(1, 1, 1, 0.9)
-        self:SetScript("OnUpdate", OnDrag)
-    end)
-    local function EndDrag(self)
-        self:SetScript("OnUpdate", nil)
-        thumbTex:SetColorTexture(unpack(C.accent))
-    end
-    thumb:SetScript("OnMouseUp", EndDrag)
-    thumb:SetScript("OnHide", EndDrag)
-
-    bar:SetScript("OnMouseDown", function()
-        local viewH = sf:GetHeight() or 1
-        local top   = thumb:GetTop()
-        local bot   = thumb:GetBottom()
-        local y     = CursorY()
-        if top and bot and y <= top and y >= bot then return end
-        ScrollTo(sf:GetVerticalScroll() + ((top and y > top) and -viewH or viewH))
-    end)
-
-    -- Only corrects a content width that is still unset, and only once the scroll
-    -- frame itself has a width. The real width is set by the caller at creation:
-    -- relying on this alone copies a 0 from the first layout pass, and rows anchored
-    -- to a zero-wide content draw but cannot be clicked.
-    sf:SetScript("OnSizeChanged", function(self)
-        local w = self:GetWidth() or 0
-        if w > 1 and (self.content:GetWidth() or 0) <= 1 then
-            self.content:SetWidth(w)
-        end
-        if self.UpdateBar then self:UpdateBar() end
-    end)
-
-    sf:EnableMouseWheel(true)
-    sf:SetScript("OnMouseWheel", function(self, delta)
-        local viewH    = self:GetHeight() or 1
-        local maxScrol = math.max(0, (content:GetHeight() or 1) - viewH)
-        self:SetVerticalScroll(math.max(0, math.min(maxScrol, self:GetVerticalScroll() - delta * 40)))
-        self:UpdateBar()
-    end)
-
-    return sf
-end
 
 --------------------------------------------------------------------------------
 -- Rows
@@ -287,15 +84,16 @@ end
 -- it needs from the front of each pool and hides the rest.
 --------------------------------------------------------------------------------
 
-local rowPool, sectionPool, groupPool, notePool = {}, {}, {}, {}
+local rowPool, groupPool, notePool = {}, {}, {}
+local sections = {}                 -- by key: a card and its heading
 local liveRows = {}
 
 local function StateText(row)
     local p = row.portal
     if not p then
-        return "|cff808080no portal|r"
+        return "|cff808080No portal|r"
     elseif not p.known then
-        return "|cff808080not earned|r"
+        return "|cff808080Not earned|r"
     end
     local left = Data.CooldownLeft(p.spellID)
     if not left then return "|cff808080?|r" end   -- the game is not saying
@@ -348,35 +146,32 @@ local function NewRow()
     -- down" option is set. The template acts on one of them and ignores the other.
     b:RegisterForClicks("AnyUp", "AnyDown")
 
-    local bg = b:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    b.bgTex = bg
-
-    local hi = b:CreateTexture(nil, "HIGHLIGHT")
-    hi:SetAllPoints()
-    hi:SetColorTexture(1, 1, 1, 0.07)
+    -- Behind the icon and the text, and solid: a see-through Round shows its seams. Only
+    -- textures are shown and hidden, so this is fine in combat.
+    local hover = Kit.Round(b, 7, Kit.C.control)
+    hover:SetShown(false)
 
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetSize(28, 28)
-    b.icon:SetPoint("LEFT", 5, 0)
+    b.icon:SetPoint("LEFT", 8, 0)
     b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 
-    b.state = Label(b, "", "GameFontHighlightSmall")
-    b.state:SetPoint("RIGHT", -10, 0)
+    b.state = Kit.Text(b, "", 11.5)
+    b.state:SetPoint("RIGHT", -12, 0)
     b.state:SetJustifyH("RIGHT")
 
-    b.title = Label(b, "", "GameFontHighlight")
-    b.title:SetPoint("TOPLEFT", b.icon, "TOPRIGHT", 9, -1)
-    b.title:SetPoint("RIGHT", b, "RIGHT", -96, 0)
+    b.title = Kit.Text(b, "", 12.5)
+    b.title:SetPoint("TOPLEFT", b.icon, "TOPRIGHT", 10, 0)
+    b.title:SetPoint("RIGHT", b, "RIGHT", -92, 0)
     b.title:SetWordWrap(false)
 
-    b.sub = Label(b, "", "GameFontDisableSmall", C.faint)
-    b.sub:SetPoint("BOTTOMLEFT", b.icon, "BOTTOMRIGHT", 9, 1)
-    b.sub:SetPoint("RIGHT", b, "RIGHT", -96, 0)
+    b.sub = Kit.Text(b, "", 10.5, Kit.C.sub)
+    b.sub:SetPoint("BOTTOMLEFT", b.icon, "BOTTOMRIGHT", 10, 0)
+    b.sub:SetPoint("RIGHT", b, "RIGHT", -92, 0)
     b.sub:SetWordWrap(false)
 
-    b:SetScript("OnEnter", RowEnter)
-    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b:SetScript("OnEnter", function(self) hover:SetShown(true); RowEnter(self) end)
+    b:SetScript("OnLeave", function() hover:SetShown(false); GameTooltip:Hide() end)
     return b
 end
 
@@ -408,92 +203,59 @@ local function HeaderClick(self)
     Window:Refresh()
 end
 
-local function SetArrow(h, open)
+local function SetHead(h, key, title, count, color)
+    local open = IsOpen(key)
+    h.key = key
+    h:Set({ title = title, count = count, color = color, open = open })
     h.arrow:SetShown(not Searching())
-    h.arrow:SetTexCoord(unpack(open and ARROW_DOWN or ARROW_RIGHT))
+    h:Show()
+    return open
 end
 
--- A section bar: This season, Dungeons, Raids. Tinted in its section's colour with a
--- stripe down the left, so the three read as three different places.
-local function NewSection()
-    local h = CreateFrame("Button", nil, scroll.content)
-    h:SetHeight(SECTION_H)
-    h:RegisterForClicks("LeftButtonUp")
+-- A section - This season, Dungeons, Raids - is a card with its heading at the top and
+-- a thin line of its colour down the side, so a row seen half-way down a long scroll
+-- still says which section it is in.
+local function NewSection(key)
+    local def = SECTIONS[key]
+    local card = CreateFrame("Frame", nil, scroll.content)
+    card:SetFrameLevel(scroll.content:GetFrameLevel())   -- behind the rows
+    Kit.Panel(card, 10, Kit.C.card, Kit.C.cardRim)
+    local strip = card:CreateTexture(nil, "ARTWORK")
+    strip:SetColorTexture(0, 0, 0, 0)
+    strip:SetPoint("TOPLEFT", 1, -11)
+    strip:SetPoint("BOTTOMLEFT", 1, 11)
+    strip:SetWidth(3)
+    Kit.Round(card, 1.5, { def.color[1], def.color[2], def.color[3], 0.75 }, "ARTWORK", 1, strip)
 
-    h.bg = h:CreateTexture(nil, "BACKGROUND")
-    h.bg:SetAllPoints()
-
-    h.stripe = h:CreateTexture(nil, "ARTWORK")
-    h.stripe:SetPoint("TOPLEFT", 0, 0)
-    h.stripe:SetPoint("BOTTOMLEFT", 0, 0)
-    h.stripe:SetWidth(3)
-
-    local hi = h:CreateTexture(nil, "HIGHLIGHT")
-    hi:SetAllPoints()
-    hi:SetColorTexture(1, 1, 1, 0.05)
-
-    h.arrow = h:CreateTexture(nil, "OVERLAY")
-    h.arrow:SetTexture(ARROW_TEX)
-    h.arrow:SetSize(9, 9)
-    h.arrow:SetPoint("LEFT", 12, 0)
-
-    h.title = Label(h, "", "GameFontNormalLarge")
-    h.title:SetPoint("LEFT", h.arrow, "RIGHT", 8, 0)
-
-    h.sub = Label(h, "", "GameFontDisableSmall", C.faint)
-    h.sub:SetPoint("LEFT", h.title, "RIGHT", 10, -1)
-
-    h.count = Label(h, "", "GameFontHighlightSmall")
-    h.count:SetPoint("RIGHT", -10, 0)
-    h.count:SetJustifyH("RIGHT")
-
-    h:SetScript("OnClick", HeaderClick)
-    return h
+    local head = Kit.ListHead(scroll.content)
+    head:SetHeight(SECTION_H)
+    head.title:SetFont(head.title:GetFont(), 14, "")
+    head.count:SetFont(head.count:GetFont(), 11.5, "")
+    head.onClick = HeaderClick
+    if def.tip then
+        head:HookScript("OnEnter", function(self) Kit.ShowTip(self, def.title, def.tip) end)
+        head:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+    return { card = card, head = head }
 end
 
--- An expansion header inside a section. Quieter than a section bar: no tint, just a
--- rule underneath in the section's colour.
+-- An expansion, inside a section. The spellbook files its portals under another name,
+-- which the tooltip gives.
 local function NewGroup()
-    local h = CreateFrame("Button", nil, scroll.content)
+    local h = Kit.ListHead(scroll.content)
     h:SetHeight(GROUP_H)
-    h:RegisterForClicks("LeftButtonUp")
-
-    local hi = h:CreateTexture(nil, "HIGHLIGHT")
-    hi:SetAllPoints()
-    hi:SetColorTexture(1, 1, 1, 0.04)
-
-    h.rule = h:CreateTexture(nil, "ARTWORK")
-    h.rule:SetPoint("BOTTOMLEFT", 0, 0)
-    h.rule:SetPoint("BOTTOMRIGHT", 0, 0)
-    h.rule:SetHeight(1)
-
-    h.arrow = h:CreateTexture(nil, "OVERLAY")
-    h.arrow:SetTexture(ARROW_TEX)
-    h.arrow:SetSize(7, 7)
-    h.arrow:SetPoint("LEFT", 4, 0)
-    h.arrow:SetAlpha(0.8)
-
-    h.title = Label(h, "", "GameFontNormal", C.text)
-    h.title:SetPoint("LEFT", h.arrow, "RIGHT", 7, 0)
-
-    h.sub = Label(h, "", "GameFontDisableSmall", C.faint)
-    h.sub:SetPoint("LEFT", h.title, "RIGHT", 8, -1)
-    h.sub:SetPoint("RIGHT", h, "RIGHT", -84, 0)
-    h.sub:SetWordWrap(false)
-
-    h.count = Label(h, "", "GameFontDisableSmall", C.faint)
-    h.count:SetPoint("RIGHT", -10, 0)
-    h.count:SetJustifyH("RIGHT")
-
-    h:SetScript("OnClick", HeaderClick)
+    h.onClick = HeaderClick
+    h:HookScript("OnEnter", function(self) Kit.ShowTip(self, self.flyoutName, "Where these are in your spellbook.") end)
+    h:HookScript("OnLeave", function() GameTooltip:Hide() end)
     return h
 end
 
 local function NewNote()
     local h = CreateFrame("Frame", nil, scroll.content)
-    h.text = Label(h, "", "GameFontDisableSmall", C.faint)
-    h.text:SetPoint("TOPLEFT", 6, -6)
+    h.text = Kit.Text(h, "", 11.5, Kit.C.sub)
+    h.text:SetPoint("TOPLEFT", 6, -4)
     h.text:SetPoint("RIGHT", h, "RIGHT", -8, 0)
+    h.text:SetSpacing(2)
     h.text:SetWordWrap(true)
     return h
 end
@@ -516,7 +278,7 @@ local function Wanted(p)
 end
 
 local function Earned(n, total)
-    return ("|cff73d973%d|r / %d"):format(n, total)
+    return ("|cffe6ebf2%d|r of %d"):format(n, total)
 end
 
 --------------------------------------------------------------------------------
@@ -534,95 +296,82 @@ function Window:Refresh()
     ------------------------------------------------------------------ summary
     local currentLevel, expName = Data.CurrentExpansion()
     local seasonNo = Data.SeasonNumber()
-    local line = (expName and ("|cffffd76a" .. expName .. "|r") or "")
-    if seasonNo then
-        line = line .. (expName and "  |cff666666-|r  " or "") .. "Season " .. seasonNo
-    else
-        line = line .. (expName and "  |cff666666-|r  " or "")
-               .. "|cff888888no Mythic+ season data yet|r"
-    end
-    window.seasonFS:SetText(line)
-    window.countFS:SetText(("|cff73d973%d|r of %d portals earned"):format(cat.earned, cat.total))
-    window.unearnedBtn:SetLabel(NPT.db.showUnearned and "Hide unearned" or "Show unearned")
+    local line = seasonNo and ("Season " .. seasonNo) or "no Mythic+ season data yet"
+    window.seasonFS:SetText(expName and (expName .. ", " .. line) or (line:gsub("^%l", string.upper)))
+    window.countFS:SetText(("|cffe6ebf2%d|r of %d earned"):format(cat.earned, cat.total))
+    local part = cat.total > 0 and cat.earned / cat.total or 0
+    window.earnedBar:SetWidth(math.max(4, BAR_W * part))
+    window.earnedFill:SetShown(part > 0)
     Window:RefreshFooter()
 
     ------------------------------------------------------------------ the list
     local y = 0
-    local ri, si, gi, ni = 0, 0, 0, 0
-    local sections = 0
+    local ri, gi, ni = 0, 0, 0
+    local current                   -- the section being filled
     wipe(liveRows)
+    for _, s in pairs(sections) do s.used = false end
 
     local function Place(f, indent)
         f:ClearAllPoints()
-        f:SetPoint("TOPLEFT", scroll.content, "TOPLEFT", indent or 0, -y)
-        f:SetPoint("TOPRIGHT", scroll.content, "TOPRIGHT", 0, -y)
+        f:SetPoint("TOPLEFT", scroll.content, "TOPLEFT", indent, -y)
+        f:SetPoint("TOPRIGHT", scroll.content, "TOPRIGHT", -INSET, -y)
     end
 
-    local function Section(key, sub, count)
-        local def = SECTIONS[key]
-        if sections > 0 then y = y + SECTION_GAP end
-        sections = sections + 1
+    -- Sizes the last section's card to what went into it.
+    local function CloseSection()
+        if not current then return end
+        if current.open then y = y + 7 end
+        current.card:SetHeight(y - current.top)
+        current = nil
+    end
 
-        si = si + 1
-        local h = sectionPool[si]
-        if not h then h = NewSection(); sectionPool[si] = h end
-        Place(h, 0)
-        local col = def.color
-        h.bg:SetColorTexture(col[1], col[2], col[3], 0.10)
-        h.stripe:SetColorTexture(col[1], col[2], col[3], 0.9)
-        h.title:SetText(def.title)
-        h.title:SetTextColor(col[1], col[2], col[3])
-        h.sub:SetText(sub or "")
-        h.count:SetText(count or "")
-        h.key = key
-        local open = IsOpen(key)
-        SetArrow(h, open)
-        h.arrow:SetVertexColor(col[1], col[2], col[3])
-        h:Show()
+    local function Section(key, count)
+        if current then
+            CloseSection()
+            y = y + SECTION_GAP
+        end
+        local s = sections[key]
+        if not s then s = NewSection(key); sections[key] = s end
+        s.used, s.top, s.groups, current = true, y, nil, s
+        s.card:ClearAllPoints()
+        s.card:SetPoint("TOPLEFT", scroll.content, "TOPLEFT", 0, -y)
+        s.card:SetPoint("TOPRIGHT", scroll.content, "TOPRIGHT", 0, -y)
+        s.card:Show()
+        Place(s.head, INSET)
+        s.open = SetHead(s.head, key, SECTIONS[key].title, count, SECTIONS[key].color)
         y = y + SECTION_H
-        return open
+        return s.open
     end
 
-    local function Group(key, title, sub, count, color)
+    local function Group(key, title, flyoutName, count)
         gi = gi + 1
         local h = groupPool[gi]
         if not h then h = NewGroup(); groupPool[gi] = h end
-        Place(h, INDENT_GROUP)
-        h.title:SetText(title)
-        h.sub:SetText(sub or "")
-        h.count:SetText(count or "")
-        h.rule:SetColorTexture(color[1], color[2], color[3], 0.30)
-        h.key = key
-        local open = IsOpen(key)
-        SetArrow(h, open)
-        h:Show()
+        if current.groups then y = y + 6 end      -- clear of the rows above
+        current.groups = true
+        Place(h, INSET)
+        h.flyoutName = flyoutName
+        local open = SetHead(h, key, title, count)
         y = y + GROUP_H
         return open
     end
 
-    local function Note(text, indent)
+    local function Note(text)
         ni = ni + 1
         local h = notePool[ni]
         if not h then h = NewNote(); notePool[ni] = h end
-        Place(h, indent or INDENT_GROUP)
+        Place(h, INSET)
         h:SetHeight(NOTE_H)
         h.text:SetText(text)
         h:Show()
         y = y + NOTE_H
     end
 
-    local function Row(title, sub, portal, icon, indent, warm)
+    local function Row(title, sub, portal, icon)
         ri = ri + 1
         local b = rowPool[ri]
         if not b then b = NewRow(); rowPool[ri] = b end
-        Place(b, indent)
-        -- Raid rows carry a faint warm tint, so a row seen half-way down a long scroll
-        -- still says which section it is in.
-        if warm then
-            b.bgTex:SetColorTexture(C.raid[1], C.raid[2], C.raid[3], ri % 2 == 0 and 0.07 or 0.035)
-        else
-            b.bgTex:SetColorTexture(unpack(ri % 2 == 0 and C.rowB or C.rowA))
-        end
+        Place(b, INSET)
 
         b.portal, b.titleText = portal, title
         local usable = portal and portal.known
@@ -642,6 +391,7 @@ function Window:Refresh()
         b.title:SetText(title)
         b.title:SetTextColor(unpack(usable and C.text or C.faint))
         b.sub:SetText(sub or "")
+        b.sub:SetAlpha(usable and 1 or 0.7)
         b.state:SetText(StateText(b))
         b:Show()
 
@@ -657,18 +407,17 @@ function Window:Refresh()
     end
 
     if #cat.season == 0 and not Searching() then
-        if Section("season", cat.seasonLabel, nil) then
+        if Section("season") then
             Note("The season's dungeons have not arrived from the server yet. They "
                  .. "usually do within a few seconds of logging in.")
         end
     elseif #seasonRows > 0 then
-        if Section("season", cat.seasonLabel or "the current Mythic+ rotation",
-                   Earned(seasonEarned, #cat.season)) then
+        if Section("season", Earned(seasonEarned, #cat.season)) then
             for _, s in ipairs(seasonRows) do
                 local p = s.portal
-                local sub = p and (p.portalName .. "  |cff666666-|r  " .. ExpansionName(p.group))
-                              or "no teleport found for this dungeon"
-                Row(s.name, sub, p, (p and p.icon) or s.texture, INDENT_GROUP, false)
+                local sub = p and (p.portalName .. ", " .. ExpansionName(p.group))
+                              or "No teleport found for this dungeon"
+                Row(s.name, sub, p, (p and p.icon) or s.texture)
             end
         end
     end
@@ -676,7 +425,7 @@ function Window:Refresh()
     ------------------------------------------------- Dungeons and Raids
     local anyGroupShown, hiddenMatches = false, 0
 
-    local function Kind(key, groups, warm)
+    local function Kind(key, groups)
         -- Which groups have anything to show, worked out first, so a section with
         -- nothing in it under the current search or toggle is left out entirely
         -- instead of drawing an empty bar.
@@ -697,47 +446,49 @@ function Window:Refresh()
         if #visible == 0 then return end
         anyGroupShown = true
 
-        local color = SECTIONS[key].color
-        if not Section(key, nil, Earned(earned, total)) then return end
+        if not Section(key, Earned(earned, total)) then return end
 
         for _, v in ipairs(visible) do
             local g = v.g
             local title = ExpansionName(g)
             if currentLevel and g.level == currentLevel then
-                title = title .. "  |cff888888(current)|r"
+                title = title .. "  |cff66707f(current)|r"
             end
-            if Group("g" .. g.flyoutID, title, g.flyoutName, Earned(v.earned, #g.portals), color) then
+            if Group("g" .. g.flyoutID, title, g.flyoutName, Earned(v.earned, #g.portals)) then
                 for _, p in ipairs(v.rows) do
-                    local sub = p.dungeon and p.portalName or "|cff888888name not loaded yet|r"
-                    Row(p.dungeon or p.portalName, sub, p, p.icon, INDENT_ROW, warm)
+                    local sub = p.dungeon and p.portalName or "Name not loaded yet"
+                    Row(p.dungeon or p.portalName, sub, p, p.icon)
                 end
             end
         end
     end
 
-    Kind("dungeons", cat.dungeons, false)
-    Kind("raids", cat.raids, true)
+    Kind("dungeons", cat.dungeons)
+    Kind("raids", cat.raids)
+    CloseSection()
 
     -------------------------------------------------------------- nothing
     if #cat.dungeons == 0 and #cat.raids == 0 then
-        Note("The game listed no Hero's Path portals. |cff6fc2ff/np dump|r records what "
-             .. "it does say, so this can be fixed.", 0)
+        y = y + (y > 0 and SECTION_GAP or 0)
+        Note("The game listed no Hero's Path portals. |cff8cd2ff/np dump|r records what "
+             .. "it does say, so this can be fixed.")
     elseif not anyGroupShown and #seasonRows == 0 then
         Note(Searching() and hiddenMatches > 0
-             and "Only portals you have not earned match - use Show unearned to see them."
+             and "Not earned yet. Switch on Show unearned to see them."
              or Searching() and ("Nothing matches \"" .. filterText .. "\".")
-             or "Every portal is hidden - use Show unearned to list the ones you do not have.", 0)
+             or "Every portal is hidden. Switch on Show unearned to see them.")
     end
 
     for i = ri + 1, #rowPool do
         rowPool[i]:Hide()
         rowPool[i].portal = nil
     end
-    for i = si + 1, #sectionPool do sectionPool[i]:Hide() end
+    for _, s in pairs(sections) do
+        if not s.used then s.card:Hide(); s.head:Hide() end
+    end
     for i = gi + 1, #groupPool do groupPool[i]:Hide() end
     for i = ni + 1, #notePool do notePool[i]:Hide() end
 
-    scroll.content:SetWidth(LIST_W)
     scroll.content:SetHeight(math.max(1, y + 6))
     scroll:UpdateBar()
 end
@@ -759,12 +510,34 @@ end
 -- The window
 --------------------------------------------------------------------------------
 
--- Just the footer switch, so flipping it does not rebuild the whole list.
+-- Just the footer switches, so flipping one does not rebuild the whole list.
 function Window:RefreshFooter()
     if not window then return end
-    window.attachBtn:SetLabel(NPT.db.attachToMythicPage
-        and "Beside Mythic+ page: |cff73d973on|r"
-        or  "Beside Mythic+ page: |cff808080off|r")
+    window.unearned.toggle:SetOn(NPT.db.showUnearned)
+    window.attach.toggle:SetOn(NPT.db.attachToMythicPage)
+end
+
+-- A switch with its name beside it. The name can be clicked too.
+local function Switch(parent, label, tip, onClick)
+    local b = CreateFrame("Button", nil, parent)
+    b.kitLabel = label
+    b.toggle = Kit.Toggle(b, onClick, 16)
+    b.toggle:SetPoint("LEFT")
+    local text = Kit.Text(b, label, 11.5, Kit.C.sub)
+    text:SetPoint("LEFT", b.toggle, "RIGHT", 8, 0)
+    b:SetSize(math.floor((text:GetStringWidth() or 80) + 37.5), 24)
+    b:SetScript("OnClick", onClick)
+    for _, f in ipairs({ b, b.toggle }) do
+        f:HookScript("OnEnter", function()
+            text:SetTextColor(unpack(Kit.C.text))
+            Kit.ShowTip(b, label, tip)
+        end)
+        f:HookScript("OnLeave", function()
+            text:SetTextColor(unpack(Kit.C.sub))
+            GameTooltip:Hide()
+        end)
+    end
+    return b
 end
 
 local function SavePosition(f)
@@ -786,107 +559,98 @@ local function BuildWindow()
     f:SetMovable(true)
     f:EnableMouse(true)
     f:SetClampedToScreen(true)
-    Backdrop(f, C.bg, 1)
+    Kit.Shadow(f, 26, 0.6, 12)
+    Kit.Panel(f, 12, Kit.C.window, Kit.C.rim, "BACKGROUND", -6)
     -- Escape closes it. Safe here only because the window is never open in combat,
     -- where hiding a frame holding secure buttons would be refused.
     table.insert(UISpecialFrames, "nugsPortalsWindow")
 
-    --------------------------------------------------------------- header bar
+    -------------------------------------------------------------- title row
     local header = CreateFrame("Frame", nil, f)
-    Backdrop(header, C.header, 1)
-    header:SetPoint("TOPLEFT", 1, -1)
-    header:SetPoint("TOPRIGHT", -1, -1)
-    header:SetHeight(30)
+    header:SetPoint("TOPLEFT")
+    header:SetPoint("TOPRIGHT")
+    header:SetHeight(HEAD_H)
 
     -- Dragging, from the shared nugsMove.lua. Read the note at the top of that file
     -- before changing anything here.
     NPT.InstallMove(f, { label = "the portals window", handle = header, body = true,
                          onEnd = SavePosition })
 
-    local accent = header:CreateTexture(nil, "OVERLAY")
-    accent:SetPoint("BOTTOMLEFT", 0, 0)
-    accent:SetPoint("BOTTOMRIGHT", 0, 0)
-    accent:SetHeight(3)
-    accent:SetColorTexture(unpack(C.accent))
-
-    local icon = header:CreateTexture(nil, "OVERLAY")
-    icon:SetSize(18, 18)
-    icon:SetPoint("LEFT", 10, 0)
+    local icon = header:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(30, 30)
+    icon:SetPoint("TOPLEFT", EDGE, -16)
     icon:SetTexture(ADDON_ICON)
+    local glow = Kit.Glyph(header, "glow", 84, { C.accent[1], C.accent[2], C.accent[3], 0.22 }, "BACKGROUND")
+    glow:SetPoint("CENTER", icon)
 
-    local title = header:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetPoint("LEFT", icon, "RIGHT", 8, 0)
-    title:SetText("nugsPortals |cff8cd2ffv" .. NPT.version .. "|r")
-    title:SetTextColor(unpack(C.gold))
+    local title = Kit.Text(header, "nugsPortals", 14)
+    title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 11, 0)
+    local version = Kit.Text(header, NPT.version, 10.5, Kit.C.faint)
+    version:SetPoint("BOTTOMLEFT", title, "BOTTOMRIGHT", 7, 1)
+    f.seasonFS = Kit.Text(header, "", 11.5, Kit.C.sub)
+    f.seasonFS:SetPoint("BOTTOMLEFT", icon, "BOTTOMRIGHT", 11, 0)
 
-    local close = Button(header, "x", 22, 18, function() f:Hide() end)
-    close:SetPoint("RIGHT", -6, 0)
+    local close = Kit.Button(f, "", 28, 28, function() f:Hide() end, "ghost")
+    close:SetIcon("close", 13)
+    close:SetPoint("TOPRIGHT", -12, -17)
+    close:SetFrameLevel(header:GetFrameLevel() + 5)
 
-    -- Shown only when nugsSuite is absent. A note, never a dependency.
-    if not _G.nugsSuite then
-        local suite = header:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-        suite:SetPoint("RIGHT", close, "LEFT", -10, 0)
-        suite:SetText("Part of the |cff8cd2ffnugs suite|r")
-        suite:SetTextColor(unpack(C.faint))
-    end
+    f.countFS = Kit.Text(header, "", 11.5, Kit.C.sub)
+    f.countFS:SetPoint("TOPRIGHT", -54, -19)
+    f.countFS:SetJustifyH("RIGHT")
+    f.seasonFS:SetPoint("RIGHT", header, "RIGHT", -(54 + BAR_W + 12), 0)
+    f.seasonFS:SetWordWrap(false)
+    local track = header:CreateTexture(nil, "BACKGROUND")
+    track:SetColorTexture(0, 0, 0, 0)
+    track:SetSize(BAR_W, 4)
+    track:SetPoint("TOPRIGHT", -54, -39)
+    Kit.Round(header, 2, Kit.C.hover, "BORDER", 0, track)
+    f.earnedBar = header:CreateTexture(nil, "BACKGROUND")
+    f.earnedBar:SetColorTexture(0, 0, 0, 0)
+    f.earnedBar:SetPoint("LEFT", track)
+    f.earnedBar:SetSize(4, 4)
+    f.earnedFill = Kit.Round(header, 2, C.accent, "ARTWORK", 0, f.earnedBar)
 
-    --------------------------------------------------------------- summary
-    local seasonFS = Label(f, "", "GameFontNormalLarge", C.text)
-    seasonFS:SetPoint("TOPLEFT", 14, -42)
-    f.seasonFS = seasonFS
+    --------------------------------------------------------------- search
+    f.search = Kit.Field(f, {
+        placeholder = "Find a dungeon, portal or expansion", icon = "search", height = 30,
+        live = function(text)
+            filterText = text:lower():gsub("^%s+", ""):gsub("%s+$", "")
+            Window:Refresh()
+        end,
+    })
+    f.search:SetPoint("TOPLEFT", EDGE, -HEAD_H)
+    f.search:SetPoint("TOPRIGHT", -EDGE, -HEAD_H)
 
-    local countFS = Label(f, "", "GameFontHighlightSmall", C.text)
-    countFS:SetPoint("TOPRIGHT", -14, -46)
-    countFS:SetJustifyH("RIGHT")
-    f.countFS = countFS
+    --------------------------------------------------------------- the list
+    scroll = Kit.Scroll(f, LIST_W)
+    scroll:SetPoint("TOPLEFT", EDGE, -(HEAD_H + 42))
+    scroll:SetPoint("BOTTOMRIGHT", -EDGE, FOOT_H)
+    Kit.Fade(scroll, Kit.C.window)
 
-    local unearnedBtn = Button(f, "", 108, 22, function()
+    --------------------------------------------------------------- footer
+    f.unearned = Switch(f, "Show unearned", "Also list the portals you do not have yet.", function()
         NPT.db.showUnearned = not NPT.db.showUnearned
         Window:Refresh()
     end)
-    unearnedBtn:SetPoint("TOPRIGHT", -12, -70)
-    f.unearnedBtn = unearnedBtn
-
-    local search = SearchBox(f, "Find a dungeon, portal or expansion", function(text)
-        filterText = (text or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
-        Window:Refresh()
-    end)
-    search:SetPoint("TOPLEFT", 12, -70)
-    search:SetPoint("RIGHT", unearnedBtn, "LEFT", -6, 0)
-    f.search = search
-
-    --------------------------------------------------------------- the list
-    local panel = CreateFrame("Frame", nil, f)
-    Backdrop(panel, C.panel, 1)
-    panel:SetPoint("TOPLEFT", 12, -100)
-    panel:SetPoint("BOTTOMRIGHT", -12, 34)
-
-    scroll = ScrollArea(panel)
-    scroll:SetPoint("TOPLEFT", 6, -4)
-    scroll:SetPoint("BOTTOMRIGHT", -4, 4)
-    -- A deliberate width at creation. See the note in ScrollArea.
-    scroll.content:SetWidth(LIST_W)
-
-    --------------------------------------------------------------- footer
-    local hint = Label(f, "Click a portal to teleport.", "GameFontDisableSmall", C.faint)
-    hint:SetPoint("BOTTOMLEFT", 14, 13)
+    f.unearned:SetPoint("BOTTOMLEFT", EDGE, 36)
 
     -- The switch for the panel beside the Mythic+ page. Here rather than buried in a
     -- settings page, because this window IS the settings for an addon this small, and
     -- a feature that opens on its own needs its off switch where people look first.
-    local attachBtn = Button(f, "", 196, 20, function()
+    f.attach = Switch(f, "Beside Mythic+ page", "When the Mythic+ Dungeons page is open, a small panel beside "
+        .. "it lists this season's portals. Click one to teleport.", function()
         NPT.SetAttach(not NPT.db.attachToMythicPage)
     end)
-    attachBtn:SetPoint("BOTTOMRIGHT", -12, 8)
-    attachBtn:HookScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine("Portals beside the Mythic+ page")
-        GameTooltip:AddLine("When the Mythic+ Dungeons page is open, a small panel beside "
-            .. "it lists this season's portals. Click one to teleport.", 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    attachBtn:HookScript("OnLeave", function() GameTooltip:Hide() end)
-    f.attachBtn = attachBtn
+    f.attach:SetPoint("BOTTOMRIGHT", -EDGE, 36)
+
+    local hint = Kit.Text(f, "Click a portal to teleport. |cff8cd2ff/np help|r for commands.", 10.5, Kit.C.sub)
+    hint:SetPoint("BOTTOMLEFT", EDGE, 16)
+    -- Shown only when nugsSuite is absent. A note, never a dependency.
+    if not _G.nugsSuite then
+        local suite = Kit.Text(f, "Part of the |cff8cd2ffnugs suite|r", 10.5, Kit.C.sub)
+        suite:SetPoint("BOTTOMRIGHT", -EDGE, 16)
+    end
 
     -- Cooldowns tick down while the window is open. Once a second, and only the text:
     -- nothing secure is touched, so this is safe whenever it runs.
@@ -915,14 +679,19 @@ end
 local function EnsureWindow()
     if window then return end
     BuildWindow()
-    window:HookScript("OnShow", function()
+    window:HookScript("OnShow", function(self)
+        self._fade = 0
+        Kit.Tween(self, "_fade", 1, 0.16, function(v) self:SetAlpha(v) end)
         -- Map info is asked for again on every open: it is cheap, and a season that
         -- had not arrived at login has usually arrived by now.
         if C_MythicPlus and C_MythicPlus.RequestMapInfo then pcall(C_MythicPlus.RequestMapInfo) end
     end)
     window:HookScript("OnHide", function()
-        if window.search then window.search:ClearFocus() end
+        window.search:ClearFocus()
         GameTooltip:Hide()
+        -- A wheel scroll still gliding would go on after the window closed, and into the
+        -- fight that closed it, where moving a list of secure buttons is refused.
+        if not InCombatLockdown() then scroll:Go(scroll:GetVerticalScroll() or 0, true) end
     end)
 end
 
@@ -953,38 +722,9 @@ function Window:OnCombatStart()
     if window and window:IsShown() then window:Hide() end
 end
 
---------------------------------------------------------------------------------
--- A stub in the Blizzard settings list so the addon is findable there.
---------------------------------------------------------------------------------
-
+-- The entry in the game's own settings list, so the addon is findable there.
 function NPT.InitOptions()
-    if not (Settings and Settings.RegisterCanvasLayoutCategory) then return end
-
-    local panel = CreateFrame("Frame")
-    panel.name = "nugsPortals"
-
-    local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-    title:SetPoint("TOPLEFT", 16, -16)
-    title:SetText("nugsPortals")
-
-    local note = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    note:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
-    note:SetPoint("RIGHT", panel, "RIGHT", -16, 0)
-    note:SetJustifyH("LEFT")
-    note:SetText("Every Mythic+ dungeon teleport, listed by the dungeon it goes to."
-        .. "\n\nOpen the list with the button below, the minimap button, or "
-        .. "|cffffd479/np|r. A key can be bound to it under Key Bindings, AddOns.")
-
-    local open = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    open:SetSize(220, 24)
-    open:SetPoint("TOPLEFT", note, "BOTTOMLEFT", 0, -16)
-    open:SetText("Open the portal list")
-    open:SetScript("OnClick", function()
-        if SettingsPanel and SettingsPanel:IsShown() then HideUIPanel(SettingsPanel) end
-        Window:Toggle()
-    end)
-
-    local category = Settings.RegisterCanvasLayoutCategory(panel, panel.name)
-    category.ID = panel.name
-    Settings.RegisterAddOnCategory(category)
+    Kit.GameSettings("nugsPortals", "Every dungeon and raid teleport, listed by the place it goes to. The minimap "
+        .. "button opens it too, and a key can be bound to it under Key Bindings, AddOns.",
+        "/np", function() Window:Toggle() end)
 end
